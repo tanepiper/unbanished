@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// Whether a model mesh reference is one of the `*BuildNNMesh*` construction-stage meshes
+/// (as opposed to a finished mesh, or a fence's post/rail layer).
+fn is_construction_stage_mesh(reference: &str) -> bool {
+    let file = reference
+        .rsplit(|c| c == '\\' || c == '/')
+        .next()
+        .unwrap_or(reference)
+        .to_ascii_lowercase();
+    let Some(pos) = file.find("build") else {
+        return false;
+    };
+    let rest = &file[pos + 5..];
+    let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+    digits > 0 && rest[digits..].starts_with("mesh")
+}
+
 impl TownView {
     /// Model instances of every placed entity, grouped by mesh.
     pub fn models(&self, town: &StartingTown, archive: &Archive) -> SceneModels {
@@ -127,6 +143,16 @@ impl TownView {
         let mut by_template: Vec<Vec<((usize, usize, usize), usize)>> =
             vec![Vec::new(); town.templates.len()];
         let mut sites = town.construction.sites.iter().peekable();
+        // MultiObject parts (a pasture's shelter and fence pieces, a bridge's pieces): they have no
+        // per-part construction stage, so draw every finished mesh of the variant — a wood fence
+        // piece is a post mesh and a rail mesh drawn together. `*BuildNNMesh*` stages are skipped:
+        // a finished shelter shows its finished mesh, not the first building frame.
+        let part_ids: std::collections::BTreeSet<usize> = town
+            .construction
+            .sites
+            .values()
+            .flat_map(|s| s.parts.iter().copied())
+            .collect();
         for (e, p) in town.placed.iter().enumerate() {
             while sites.next_if(|(&k, _)| k < e).is_some() {}
             let site = sites.next_if(|(&k, _)| k == e).map(|(_, s)| s);
@@ -136,43 +162,73 @@ impl TownView {
             let Some(model) = &town.templates[p.template].model else {
                 continue;
             };
-            let Some(Some(mesh)) = model
-                .variants
-                .get(p.variant)
-                .and_then(|v| v.meshes.get(p.mesh))
-            else {
+            let Some(variant) = model.variants.get(p.variant) else {
                 continue;
+            };
+            let is_part = part_ids.contains(&e);
+            let part_meshes: Vec<usize> = if is_part {
+                let mut v: Vec<usize> = variant
+                    .meshes
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| match m {
+                        Some(name) if !is_construction_stage_mesh(name) => Some(i),
+                        _ => None,
+                    })
+                    .collect();
+                if v.is_empty() {
+                    v.push(p.mesh);
+                }
+                v
+            } else {
+                Vec::new()
+            };
+            let indices: &[usize] = if is_part {
+                &part_meshes
+            } else {
+                // Ordinary entities (buildings, trees, animals) draw the single stage mesh.
+                if !matches!(variant.meshes.get(p.mesh), Some(Some(_))) {
+                    continue;
+                }
+                std::slice::from_ref(&p.mesh)
             };
             // A damaged building's model shows the DestroyDescription's material set.
             let set = site
                 .filter(|s| s.destroy.as_ref().is_some_and(|d| d.damaged_look))
                 .and_then(|s| town.construction.templates[s.template].destroy)
                 .map_or(0, |t| t.material.max(0) as usize);
-            let key = (p.variant, p.mesh, set);
-            let slots = &mut by_template[p.template];
-            let group = match slots.iter().find(|(k, _)| *k == key) {
-                Some(&(_, g)) => g,
-                None => {
-                    let name = (mesh.clone(), GroupMaterial { set, first: None });
-                    let g = *by_name.entry(name.clone()).or_insert_with(|| {
-                        placed_groups.push((name, Vec::new()));
-                        placed_groups.len() - 1
-                    });
-                    slots.push((key, g));
-                    g
-                }
-            };
-            placed_groups[group].1.push(ModelInstance {
-                matrix: placement_matrix(p.position, [p.scale[0], p.scale[1], p.scale[2]], p.yaw),
-                locals: p.animation.as_ref().and_then(|playback| {
-                    town.templates[p.template]
-                        .animations
-                        .get(p.variant)
-                        .and_then(Option::as_ref)
-                        .and_then(|g| g.clips.get(playback.clip))
-                        .map(|clip| playback.pose(clip))
-                }),
+            let matrix = placement_matrix(p.position, [p.scale[0], p.scale[1], p.scale[2]], p.yaw);
+            let locals = p.animation.as_ref().and_then(|playback| {
+                town.templates[p.template]
+                    .animations
+                    .get(p.variant)
+                    .and_then(Option::as_ref)
+                    .and_then(|g| g.clips.get(playback.clip))
+                    .map(|clip| playback.pose(clip))
             });
+            for &mesh_index in indices {
+                let Some(Some(mesh)) = variant.meshes.get(mesh_index) else {
+                    continue;
+                };
+                let key = (p.variant, mesh_index, set);
+                let slots = &mut by_template[p.template];
+                let group = match slots.iter().find(|(k, _)| *k == key) {
+                    Some(&(_, g)) => g,
+                    None => {
+                        let name = (mesh.clone(), GroupMaterial { set, first: None });
+                        let g = *by_name.entry(name.clone()).or_insert_with(|| {
+                            placed_groups.push((name, Vec::new()));
+                            placed_groups.len() - 1
+                        });
+                        slots.push((key, g));
+                        g
+                    }
+                };
+                placed_groups[group].1.push(ModelInstance {
+                    matrix,
+                    locals: locals.clone(),
+                });
+            }
         }
         let mut groups: HashMap<(String, GroupMaterial), Vec<ModelInstance>> =
             placed_groups.into_iter().collect();
