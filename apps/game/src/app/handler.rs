@@ -122,7 +122,18 @@ impl ApplicationHandler<UserEvent> for App {
                     r.resize(s.width, s.height);
                 }
             }
+            WindowEvent::Occluded(hidden) => {
+                log::debug!("window occluded: {hidden}");
+                self.redraw = if hidden {
+                    Redraw::Hidden
+                } else {
+                    Redraw::Ready
+                };
+            }
             WindowEvent::RedrawRequested => {
+                if !self.redraw.ready(Instant::now()) {
+                    return;
+                }
                 let (Some(renderer), Some(game)) = (&mut self.renderer, &mut self.game) else {
                     return;
                 };
@@ -201,7 +212,13 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 {
                     let _p = platform::perf::scope("draw");
-                    game.draw(renderer, false);
+                    // Acquire before scene uploads so a skipped frame cannot queue more data.
+                    if let Some(texture) = renderer.acquire() {
+                        self.redraw = Redraw::Ready;
+                        game.draw(renderer, false, Some(texture));
+                    } else {
+                        self.redraw = Redraw::retry(Instant::now());
+                    }
                 }
                 if game.settings.revision != self.applied {
                     self.apply_settings();
@@ -307,10 +324,21 @@ impl ApplicationHandler<UserEvent> for App {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        // Fades, animations and the camera sway need continuous frames.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        use winit::event_loop::ControlFlow;
         if let (Some(w), Some(_)) = (&self.window, &self.game) {
-            w.request_redraw();
+            let flow = if self.redraw.ready(Instant::now()) {
+                w.request_redraw();
+                ControlFlow::Wait
+            } else if let Redraw::Retry(at) = self.redraw {
+                ControlFlow::WaitUntil(at)
+            } else if cfg!(all(feature = "frame", not(target_arch = "wasm32"))) {
+                // Poll the launcher's Stop command without scheduling a frame.
+                ControlFlow::wait_duration(std::time::Duration::from_millis(500))
+            } else {
+                ControlFlow::Wait
+            };
+            event_loop.set_control_flow(flow);
             // The launcher's door (apps/frame): running once there is a game; Stop in the
             // launcher ends it as the game's own quit does.
             #[cfg(all(feature = "frame", not(target_arch = "wasm32")))]
@@ -318,7 +346,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         #[cfg(all(feature = "frame", not(target_arch = "wasm32")))]
         if crate::frame::link::stopping() {
-            _event_loop.exit();
+            event_loop.exit();
         }
     }
 }

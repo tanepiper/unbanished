@@ -4,8 +4,27 @@ use super::*;
 use crate::gfx::models::ModelPass;
 
 impl Renderer {
-    pub fn render(&mut self, frame: &Frame) {
-        let Some((surface, config)) = &self.surface else {
+    pub fn acquire(&self) -> Option<wgpu::SurfaceTexture> {
+        let (surface, config) = self.surface.as_ref()?;
+        match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Some(t),
+            wgpu::CurrentSurfaceTexture::Occluded => None,
+            other => {
+                log::warn!("surface unavailable: {other:?}");
+                if matches!(
+                    other,
+                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost
+                ) {
+                    surface.configure(&self.device, config);
+                }
+                None
+            }
+        }
+    }
+
+    pub fn render(&mut self, frame: &Frame, texture: Option<wgpu::SurfaceTexture>) {
+        let Some(texture) = texture else {
             // Headless and profiling (native): draw into a scratch target, so the frame's GPU
             // work is done and timed (`draw.gpu`) as in the windowed game.
             #[cfg(not(target_arch = "wasm32"))]
@@ -28,23 +47,10 @@ impl Renderer {
             }
             return;
         };
-        let texture = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            other => {
-                log::warn!("surface unavailable: {other:?}");
-                if matches!(
-                    other,
-                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost
-                ) {
-                    surface.configure(&self.device, config);
-                }
-                return;
-            }
-        };
         let view = texture.texture.create_view(&Default::default());
         self.draw(&view, frame);
         self.queue.present(texture);
+        log::trace!("frame presented");
     }
 
     pub(super) fn draw_terrain<'p>(

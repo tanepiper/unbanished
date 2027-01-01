@@ -73,7 +73,12 @@ impl Game {
         })
     }
 
-    pub fn draw(&mut self, renderer: &mut Renderer, capture: bool) -> Option<Vec<u8>> {
+    pub fn draw(
+        &mut self,
+        renderer: &mut Renderer,
+        capture: bool,
+        texture: Option<wgpu::SurfaceTexture>,
+    ) -> Option<Vec<u8>> {
         if std::mem::take(&mut self.ui_reset) {
             renderer.reset_ui_sheets();
         }
@@ -176,7 +181,7 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))]
             return Some(renderer.capture(&frame));
         }
-        renderer.render(&frame);
+        renderer.render(&frame, texture);
         None
     }
 }
