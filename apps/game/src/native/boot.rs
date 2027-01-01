@@ -214,7 +214,7 @@ pub fn boot_capture(args: &[String], out: &str, seconds: f32) {
         if game.main.current().wants_save_preview() || shot_frames > 0 || platform::perf::enabled()
         {
             let _p = platform::perf::scope("draw");
-            game.draw(&mut renderer, false);
+            game.draw(&mut renderer, false, None);
             shot_frames -= (shot_frames > 0) as i32;
         }
         platform::perf::frame_end();
@@ -317,6 +317,6 @@ pub fn boot_capture(args: &[String], out: &str, seconds: f32) {
             false
         });
     }
-    let rgba = game.draw(&mut renderer, true).expect("capture");
+    let rgba = game.draw(&mut renderer, true, None).expect("capture");
     write_png(out, size, &rgba);
 }

@@ -8,8 +8,8 @@ Deviation: 86, Not ported: 7, Not traced: 1.
 
 ## `apps/game/src/app.rs`
 
-- [Deviation] [apps/game/src/app.rs:121](../apps/game/src/app.rs#L121): The display modes of the window's monitor, largest first (`Adapter::FindDisplayMode` lists). Deviation: the browser offers the page's size at 100, 75 and 50 % (the scene is drawn at that size and scaled to the page, `Renderer::set_scene_scale`) and frame-rate limits of 30 to 120 per second (issue #15).
-- [Deviation] [apps/game/src/app.rs:217](../apps/game/src/app.rs#L217): Deviation: in the browser, Fullscreen asks the browser to show the page full screen (winit waits for the next click or key if the browser needs one) instead of changing the display mode.
+- [Deviation] [apps/game/src/app.rs:125](../apps/game/src/app.rs#L125): The display modes of the window's monitor, largest first (`Adapter::FindDisplayMode` lists). Deviation: the browser offers the page's size at 100, 75 and 50 % (the scene is drawn at that size and scaled to the page, `Renderer::set_scene_scale`) and frame-rate limits of 30 to 120 per second (issue #15).
+- [Deviation] [apps/game/src/app.rs:221](../apps/game/src/app.rs#L221): Deviation: in the browser, Fullscreen asks the browser to show the page full screen (winit waits for the next click or key if the browser needs one) instead of changing the display mode.
 
 ## `apps/game/src/app/handler.rs`
 

@@ -2,6 +2,8 @@
 //! [`Game`], and turns window events into the game's input.
 
 mod handler;
+mod redraw;
+use redraw::Redraw;
 
 use super::*;
 /// The window's fullscreen state for a video configuration: exclusive when a monitor mode
@@ -33,6 +35,7 @@ pub(crate) fn fullscreen(
 pub(crate) struct App {
     pub(crate) proxy: EventLoopProxy<UserEvent>,
     pub(crate) window: Option<Arc<Window>>,
+    redraw: Redraw,
     pub(crate) renderer: Option<Renderer>,
     pub(crate) pending_packages: Option<Vec<(String, Vec<u8>)>>,
     /// The mods found beside them (`*.pkm`) and that folder.
@@ -66,6 +69,7 @@ impl App {
         App {
             proxy,
             window: None,
+            redraw: Redraw::Ready,
             renderer: None,
             pending_packages: None,
             pending_mods: None,
